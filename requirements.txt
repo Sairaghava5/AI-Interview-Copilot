@@ -1,0 +1,5 @@
+transformers
+gradio
+openai-whisper
+torch
+soundfile
