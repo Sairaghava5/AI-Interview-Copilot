@@ -102,20 +102,21 @@ def interview_ai(audio_file, tone="Formal"):
     return question, answer, confidence_score  # Display question, AI answer, and confidence rating
 
 # Create Gradio Web UI
+import gradio as gr
+
 with gr.Blocks() as iface:
     gr.Markdown("# 🎤 AI Interview Copilot")
     gr.Markdown("### Speak into your microphone and get instant AI-generated answers for interview questions.")
 
-    with gr.Row():
-       audio_input = gr.Audio(sources="microphone", type="filepath", label="🎙️ Speak Your Question")
-        tone_selection = gr.Dropdown(["Formal", "Casual", "Technical"], label="🗣️ Select Tone", value="Formal")
+    with gr.Row():  # Start a row layout
+        audio_input = gr.Audio(sources="microphone", type="filepath", label="🎙️ Speak Your Question")
+        tone_selection = gr.Dropdown(["Formal", "Casual", "Technical"], label="🗣️ Select Tone", value="Formal")  # ✅ Correct indentation
 
     question_output = gr.Textbox(label="📝 Transcribed Question")
     answer_output = gr.Textbox(label="💡 AI-Generated Answer")
     confidence_output = gr.Textbox(label="📊 Confidence Score")
 
     submit_button = gr.Button("🎯 Get AI Answer")
-
     submit_button.click(interview_ai, inputs=[audio_input, tone_selection], outputs=[question_output, answer_output, confidence_output])
 
     gr.Markdown("## 🎭 Mock Interview Mode")
@@ -124,6 +125,7 @@ with gr.Blocks() as iface:
     mock_button = gr.Button("🎤 Ask Me a Random Question")
     mock_question_output = gr.Textbox(label="🎤 AI-Generated Interview Question")
     mock_button.click(ask_interview_question, outputs=mock_question_output)
+
 
 # Run the App
 if __name__ == "__main__":
