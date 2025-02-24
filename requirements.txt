@@ -1,5 +1,5 @@
 transformers
-gradio
+gradio>=3.50.0
 openai-whisper
 torch
 soundfile
