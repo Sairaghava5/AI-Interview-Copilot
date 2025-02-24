@@ -107,7 +107,7 @@ with gr.Blocks() as iface:
     gr.Markdown("### Speak into your microphone and get instant AI-generated answers for interview questions.")
 
     with gr.Row():
-        audio_input = gr.Audio(source=["microphone"], type="filepath", label="🎙️ Speak Your Question")
+       audio_input = gr.Audio(sources="microphone", type="filepath", label="🎙️ Speak Your Question")
         tone_selection = gr.Dropdown(["Formal", "Casual", "Technical"], label="🗣️ Select Tone", value="Formal")
 
     question_output = gr.Textbox(label="📝 Transcribed Question")
