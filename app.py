@@ -20,7 +20,7 @@ def transcribe_audio(audio_file):
     return result["text"]
 
 # Load AI Model for Generating Answers
-generator = pipeline("text-generation", model="mosaicml/mpt-7b-chat")
+generator = pipeline("text-generation", model="tiiuae/falcon-1b")
 
 def generate_answer(question, tone="Formal"):
     """
