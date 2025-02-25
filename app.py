@@ -1,3 +1,12 @@
+print("🔍 Testing AI Model...")
+from transformers import pipeline
+
+generator = pipeline("text-generation", model="facebook/opt-1.3b", device="cpu")
+
+test_question = "Tell me about yourself."
+test_answer = generator(test_question, max_length=100, num_return_sequences=1)
+print(f"📝 Sample Answer: {test_answer}")
+
 import whisper
 import random
 from transformers import pipeline
