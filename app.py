@@ -1,141 +1,120 @@
-print("🔍 Testing AI Model...")
-from transformers import pipeline
-
-generator = pipeline("text-generation", model="facebook/opt-1.3b", device="cpu")
-
-test_question = "Tell me about yourself."
-test_answer = generator(test_question, max_length=100, num_return_sequences=1)
-print(f"📝 Sample Answer: {test_answer}")
-
-import whisper
-import random
-from transformers import pipeline
 import gradio as gr
+import whisper
+import sounddevice as sd
+import numpy as np
+import openai
+import os
+import cv2
+import pytesseract
+import mss
+import pygetwindow as gw
+from transformers import pipeline
 
-# Load Whisper AI for Speech-to-Text
+# 🔹 Load Whisper AI for Speech-to-Text
 whisper_model = whisper.load_model("base")
 
+# 🔹 Load AI Model (Flan-T5 for Free Users)
+generator = pipeline("text2text-generation", model="google/flan-t5-small", device="cpu")
+
+# 🔹 OpenAI API Key for GPT-4
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+
+# ----------------------- 1️⃣ SYSTEM AUDIO CAPTURE ------------------------
+
+def record_system_audio(duration=10, samplerate=44100):
+    """Capture system audio for real-time transcription."""
+    print("🎤 Recording system audio...")
+    recording = sd.rec(int(duration * samplerate), samplerate=samplerate, channels=2, dtype=np.int16)
+    sd.wait()
+    return recording
+
+def transcribe_audio_from_system():
+    """Record system audio and transcribe it using Whisper AI."""
+    audio_data = record_system_audio(duration=10)  # Adjust duration as needed
+    result = whisper_model.transcribe(audio_data)
+    return result["text"]
+
 def transcribe_audio(audio_file):
-    """
-    Converts spoken questions into text using Whisper AI.
-
-    Parameters:
-        audio_file (str): Path to the recorded audio file.
-
-    Returns:
-        str: Transcribed text of the interview question.
-    """
+    """Converts spoken questions into text using Whisper AI."""
     result = whisper_model.transcribe(audio_file)
     return result["text"]
 
-# Load AI Model for Generating Answers
-generator = pipeline("text-generation", model="google/flan-t5-small", device="cpu")
+# ----------------------- 2️⃣ SCREEN CAPTURE & OCR ------------------------
+
+def capture_screen():
+    """Capture the interview screen (Zoom, Teams, Google Meet)."""
+    with mss.mss() as sct:
+        monitor = sct.monitors[1]  # Capture primary screen
+        screenshot = sct.grab(monitor)
+        img = np.array(screenshot)
+        img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)  # Convert to OpenCV format
+        return img
+
+def extract_text_from_screen():
+    """Capture screen and extract text using OCR (Tesseract)."""
+    img = capture_screen()
+    text = pytesseract.image_to_string(img)  # Convert image to text
+    return text.strip()
+
+# ----------------------- 3️⃣ AI-POWERED RESPONSE GENERATION ------------------------
 
 def generate_answer(question, tone="Formal"):
-    """
-    Generates a structured, professional answer to an interview question.
-
-    Parameters:
-        question (str): The interview question in text format.
-        tone (str): The desired response tone ("Formal", "Casual", "Technical").
-
-    Returns:
-        str: AI-generated professional answer.
-    """
+    """Generates an AI-powered interview answer."""
     prompt = f"Provide a {tone} professional answer to this interview question: {question}"
-    
-    # Generate response using AI model
     response = generator(prompt, max_length=100, num_return_sequences=1)
-    
     return response[0]['generated_text']
 
-# Confidence Score Function
-def rate_answer(answer):
-    """
-    Rates the quality of an AI-generated interview answer on a scale of 1-10.
+def generate_gpt4_answer(question, tone="Formal"):
+    """Generates an answer using GPT-4 (if API key is provided)."""
+    if not OPENAI_API_KEY:
+        return "⚠️ GPT-4 API key is missing! Please add your OpenAI key in Hugging Face Secrets."
 
-    Parameters:
-        answer (str): AI-generated answer.
+    response = openai.ChatCompletion.create(
+        model="gpt-4",
+        messages=[
+            {"role": "system", "content": f"You are an AI answering interview questions in a {tone} tone."},
+            {"role": "user", "content": question}
+        ],
+        max_tokens=150
+    )
+    return response["choices"][0]["message"]["content"]
 
-    Returns:
-        str: Confidence rating for the answer.
-    """
-    rating_prompt = f"Rate the following interview answer from 1-10 based on clarity and relevance: {answer}"
-    rating = generator(rating_prompt, max_length=10)
-    return rating[0]['generated_text']
+# ----------------------- 4️⃣ MAIN INTERVIEW PROCESS FUNCTION ------------------------
 
-# Mock Interview Mode (AI Asks Random Questions)
-def ask_interview_question():
-    """
-    Provides a random interview question for mock interview mode.
-
-    Returns:
-        str: Random interview question.
-    """
-    questions = [
-        "Tell me about yourself.",
-        "What are your greatest strengths?",
-        "What is your biggest weakness?",
-        "Where do you see yourself in 5 years?",
-        "Why do you want to work for this company?",
-        "Can you describe a challenging situation and how you handled it?",
-        "What do you know about our company?",
-        "How do you handle pressure in a work environment?",
-        "Why should we hire you?",
-        "What are your salary expectations?"
-    ]
-    return random.choice(questions)
-
-# Main Function: Converts Speech to Text, Generates Answer, and Rates Confidence
-def interview_ai(audio_file, tone="Formal"):
-    """
-    AI-powered Interview Copilot: Converts speech to text & generates answers with a confidence rating.
-
-    Parameters:
-        audio_file (str): Path to the recorded audio file.
-        tone (str): Selected response tone ("Formal", "Casual", "Technical").
-
-    Returns:
-        tuple: Transcribed question, AI-generated answer, confidence rating.
-    """
+def process_interview(audio_source, screen_capture, tone, use_gpt4):
+    """Processes the interview input and generates AI responses."""
     
-    # Step 1: Convert spoken question to text
-    question = transcribe_audio(audio_file)
+    if audio_source == "System Audio":
+        question = transcribe_audio_from_system()
+    else:
+        question = transcribe_audio()  # Uses microphone
     
-    # Step 2: Generate an AI-based interview answer
-    answer = generate_answer(question, tone)
-    
-    # Step 3: Rate the confidence of the generated answer
-    confidence_score = rate_answer(answer)
-    
-    return question, answer, confidence_score  # Display question, AI answer, and confidence rating
+    if screen_capture:
+        screen_text = extract_text_from_screen()
+        question += f"\n[Screen Text]: {screen_text}"
 
-# Create Gradio Web UI
-import gradio as gr
+    if use_gpt4:
+        answer = generate_gpt4_answer(question, tone)
+    else:
+        answer = generate_answer(question, tone)
+    
+    return question, answer
+
+# ----------------------- 5️⃣ GRADIO UI ------------------------
 
 with gr.Blocks() as iface:
-    gr.Markdown("# 🎤 AI Interview Copilot")
-    gr.Markdown("### Speak into your microphone and get instant AI-generated answers for interview questions.")
+    gr.Markdown("# 🎤 AI Interview Copilot with System Audio & Screen Capture")
 
-    with gr.Row():  # Start a row layout
-        audio_input = gr.Audio(sources="microphone", type="filepath", label="🎙️ Speak Your Question")
-        tone_selection = gr.Dropdown(["Formal", "Casual", "Technical"], label="🗣️ Select Tone", value="Formal")  # ✅ Correct indentation
+    with gr.Row():
+        audio_source = gr.Radio(["Microphone Only", "System Audio"], label="🎙️ Select Audio Source", value="Microphone Only")
+        screen_capture = gr.Checkbox(label="📺 Capture Interview Screen", value=False)
+        use_gpt4 = gr.Checkbox(label="🤖 Use GPT-4 for Answers (Requires API Key)", value=False)
+        tone_selection = gr.Dropdown(["Formal", "Casual", "Technical"], label="🗣️ Select Tone", value="Formal")
 
     question_output = gr.Textbox(label="📝 Transcribed Question")
     answer_output = gr.Textbox(label="💡 AI-Generated Answer")
-    confidence_output = gr.Textbox(label="📊 Confidence Score")
 
     submit_button = gr.Button("🎯 Get AI Answer")
-    submit_button.click(interview_ai, inputs=[audio_input, tone_selection], outputs=[question_output, answer_output, confidence_output])
+    submit_button.click(process_interview, inputs=[audio_source, screen_capture, tone_selection, use_gpt4], outputs=[question_output, answer_output])
 
-    gr.Markdown("## 🎭 Mock Interview Mode")
-    gr.Markdown("Click the button below to receive a random interview question.")
-
-    mock_button = gr.Button("🎤 Ask Me a Random Question")
-    mock_question_output = gr.Textbox(label="🎤 AI-Generated Interview Question")
-    mock_button.click(ask_interview_question, outputs=mock_question_output)
-
-
-# Run the App
-if __name__ == "__main__":
-    iface.launch()
+iface.launch()
