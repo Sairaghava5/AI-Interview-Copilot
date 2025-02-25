@@ -1,5 +1,7 @@
-transformers
-gradio>=3.50.0
+pyaudio
+sounddevice
+ffmpeg
 openai-whisper
+transformers
+gradio
 torch
-soundfile
