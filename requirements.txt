@@ -1,9 +1,19 @@
+# Audio Processing
 ffmpeg
 pydub
+torchaudio
+
+# AI Models
 openai
 openai-whisper
 transformers
-gradio
 torch
-torchaudio
 numpy
+
+# Computer Vision (for screen capture)
+opencv-python-headless
+mss
+pytesseract
+
+# Web App UI
+gradio
