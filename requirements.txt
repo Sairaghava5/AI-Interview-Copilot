@@ -1,7 +1,8 @@
-pyaudio
 sounddevice
 ffmpeg
 openai-whisper
 transformers
 gradio
 torch
+numpy
+pydub
