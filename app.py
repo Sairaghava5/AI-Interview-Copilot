@@ -1,7 +1,9 @@
 import gradio as gr
 import whisper
-import sounddevice as sd
-import numpy as np
+from pydub import AudioSegment
+from pydub.playback import play
+import torchaudio
+import io
 import openai
 import os
 import cv2
@@ -21,12 +23,10 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
 # ----------------------- 1️⃣ SYSTEM AUDIO CAPTURE ------------------------
 
-def record_system_audio(duration=10, samplerate=44100):
-    """Capture system audio for real-time transcription."""
-    print("🎤 Recording system audio...")
-    recording = sd.rec(int(duration * samplerate), samplerate=samplerate, channels=2, dtype=np.int16)
-    sd.wait()
-    return recording
+def record_system_audio():
+    """Capture system audio and return as a WAV file."""
+    audio = AudioSegment.from_file("system_audio.wav", format="wav")  # Ensure this file is captured via system settings
+    return audio.raw_data
 
 def transcribe_audio_from_system():
     """Record system audio and transcribe it using Whisper AI."""
