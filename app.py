@@ -9,7 +9,6 @@ import os
 import cv2
 import pytesseract
 import mss
-import pygetwindow as gw
 from transformers import pipeline
 
 # 🔹 Load Whisper AI for Speech-to-Text
