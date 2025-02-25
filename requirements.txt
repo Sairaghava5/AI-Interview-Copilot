@@ -1,5 +1,6 @@
 ffmpeg
 pydub
+openai
 openai-whisper
 transformers
 gradio
