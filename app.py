@@ -1,119 +1,171 @@
-import gradio as gr
-import whisper
-from pydub import AudioSegment
-from pydub.playback import play
-import torchaudio
-import io
-import openai
 import os
+
 import cv2
-import pytesseract
+import gradio as gr
 import mss
+import numpy as np
+import openai
+import pytesseract
+import whisper
+from PIL import Image
 from transformers import pipeline
 
-# 🔹 Load Whisper AI for Speech-to-Text
-whisper_model = whisper.load_model("base")
+whisper_model = None
+generator = None
 
-# 🔹 Load AI Model (Flan-T5 for Free Users)
-generator = pipeline("text2text-generation", model="google/flan-t5-small", device="cpu")
-
-# 🔹 OpenAI API Key for GPT-4
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+if OPENAI_API_KEY:
+    openai.api_key = OPENAI_API_KEY
 
-# ----------------------- 1️⃣ SYSTEM AUDIO CAPTURE ------------------------
 
-def record_system_audio():
-    """Capture system audio and return as a WAV file."""
-    audio = AudioSegment.from_file("system_audio.wav", format="wav")  # Ensure this file is captured via system settings
-    return audio.raw_data
+# ----------------------- Audio + OCR helpers -----------------------
 
-def transcribe_audio_from_system():
-    """Record system audio and transcribe it using Whisper AI."""
-    audio_data = record_system_audio(duration=10)  # Adjust duration as needed
-    result = whisper_model.transcribe(audio_data)
-    return result["text"]
+def transcribe_audio(audio_path: str | None) -> str:
+    """Convert uploaded/mic audio into text with Whisper."""
+    global whisper_model
+    if not audio_path:
+        return ""
+    if whisper_model is None:
+        whisper_model = whisper.load_model("base")
+    result = whisper_model.transcribe(audio_path)
+    return result.get("text", "").strip()
 
-def transcribe_audio(audio_file):
-    """Converts spoken questions into text using Whisper AI."""
-    result = whisper_model.transcribe(audio_file)
-    return result["text"]
 
-# ----------------------- 2️⃣ SCREEN CAPTURE & OCR ------------------------
-
-def capture_screen():
-    """Capture the interview screen (Zoom, Teams, Google Meet)."""
+def capture_screen_to_image() -> Image.Image:
+    """Capture primary monitor and return as PIL image."""
     with mss.mss() as sct:
-        monitor = sct.monitors[1]  # Capture primary screen
+        monitor = sct.monitors[1]
         screenshot = sct.grab(monitor)
-        img = np.array(screenshot)
-        img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)  # Convert to OpenCV format
-        return img
+        frame = np.array(screenshot)
+        frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2RGB)
+        return Image.fromarray(frame)
 
-def extract_text_from_screen():
-    """Capture screen and extract text using OCR (Tesseract)."""
-    img = capture_screen()
-    text = pytesseract.image_to_string(img)  # Convert image to text
+
+def extract_text_from_image(image: Image.Image | None) -> str:
+    """Extract OCR text from a provided PIL image."""
+    if image is None:
+        return ""
+    text = pytesseract.image_to_string(image)
     return text.strip()
 
-# ----------------------- 3️⃣ AI-POWERED RESPONSE GENERATION ------------------------
 
-def generate_answer(question, tone="Formal"):
-    """Generates an AI-powered interview answer."""
-    prompt = f"Provide a {tone} professional answer to this interview question: {question}"
-    response = generator(prompt, max_length=100, num_return_sequences=1)
-    return response[0]['generated_text']
+# ----------------------- Answer generation -----------------------
 
-def generate_gpt4_answer(question, tone="Formal"):
-    """Generates an answer using GPT-4 (if API key is provided)."""
+def generate_answer(question: str, tone: str = "Formal") -> str:
+    """Generate answer with local Flan-T5 model."""
+    global generator
+    if generator is None:
+        generator = pipeline("text2text-generation", model="google/flan-t5-small", device="cpu")
+
+    prompt = (
+        f"You are an interview assistant. Give a concise, {tone.lower()} answer "
+        f"to this interview question: {question}"
+    )
+    response = generator(prompt, max_length=160, num_return_sequences=1)
+    return response[0]["generated_text"].strip()
+
+
+def generate_gpt4_answer(question: str, tone: str = "Formal") -> str:
+    """Generate answer with OpenAI when API key is available."""
     if not OPENAI_API_KEY:
-        return "⚠️ GPT-4 API key is missing! Please add your OpenAI key in Hugging Face Secrets."
+        return "⚠️ OPENAI_API_KEY is not set. Falling back to local model is recommended."
 
     response = openai.ChatCompletion.create(
         model="gpt-4",
         messages=[
-            {"role": "system", "content": f"You are an AI answering interview questions in a {tone} tone."},
-            {"role": "user", "content": question}
+            {
+                "role": "system",
+                "content": f"You are an interview coach. Answer in a {tone.lower()} tone.",
+            },
+            {"role": "user", "content": question},
         ],
-        max_tokens=150
+        max_tokens=220,
     )
-    return response["choices"][0]["message"]["content"]
+    return response["choices"][0]["message"]["content"].strip()
 
-# ----------------------- 4️⃣ MAIN INTERVIEW PROCESS FUNCTION ------------------------
 
-def process_interview(audio_source, screen_capture, tone, use_gpt4):
-    """Processes the interview input and generates AI responses."""
-    
-    if audio_source == "System Audio":
-        question = transcribe_audio_from_system()
-    else:
-        question = transcribe_audio()  # Uses microphone
-    
-    if screen_capture:
-        screen_text = extract_text_from_screen()
-        question += f"\n[Screen Text]: {screen_text}"
+# ----------------------- Main workflow -----------------------
+
+def process_interview(
+    audio_input: str | None,
+    use_live_screen_capture: bool,
+    uploaded_screenshot: Image.Image | None,
+    tone: str,
+    use_gpt4: bool,
+):
+    """Transcribe question and generate an interview answer."""
+    question = transcribe_audio(audio_input)
+
+    screen_image = None
+    if use_live_screen_capture:
+        try:
+            screen_image = capture_screen_to_image()
+        except Exception:
+            screen_image = None
+    elif uploaded_screenshot is not None:
+        screen_image = uploaded_screenshot
+
+    screen_text = extract_text_from_image(screen_image)
+
+    combined_question = question
+    if screen_text:
+        combined_question = (combined_question + "\n\n[Extracted screen text]\n" + screen_text).strip()
+
+    if not combined_question:
+        return "", "Please provide microphone audio or a screenshot with readable text."
 
     if use_gpt4:
-        answer = generate_gpt4_answer(question, tone)
+        answer = generate_gpt4_answer(combined_question, tone)
     else:
-        answer = generate_answer(question, tone)
-    
-    return question, answer
+        answer = generate_answer(combined_question, tone)
 
-# ----------------------- 5️⃣ GRADIO UI ------------------------
+    return combined_question, answer
 
+
+# ----------------------- Gradio UI -----------------------
 with gr.Blocks() as iface:
-    gr.Markdown("# 🎤 AI Interview Copilot with System Audio & Screen Capture")
+    gr.Markdown("# 🎤 AI Interview Copilot")
+    gr.Markdown(
+        "Transcribe interview questions from audio, optionally read on-screen text via OCR, and generate polished answers."
+    )
 
     with gr.Row():
-        audio_source = gr.Radio(["Microphone Only", "System Audio"], label="🎙️ Select Audio Source", value="Microphone Only")
-        screen_capture = gr.Checkbox(label="📺 Capture Interview Screen", value=False)
-        use_gpt4 = gr.Checkbox(label="🤖 Use GPT-4 for Answers (Requires API Key)", value=False)
-        tone_selection = gr.Dropdown(["Formal", "Casual", "Technical"], label="🗣️ Select Tone", value="Formal")
+        audio_input = gr.Audio(
+            sources=["microphone", "upload"],
+            type="filepath",
+            label="🎙️ Question Audio (record or upload)",
+        )
+        uploaded_screenshot = gr.Image(type="pil", label="🖼️ Optional Screenshot")
 
-    question_output = gr.Textbox(label="📝 Transcribed Question")
-    answer_output = gr.Textbox(label="💡 AI-Generated Answer")
+    with gr.Row():
+        use_live_screen_capture = gr.Checkbox(
+            label="📺 Capture primary display directly (works in local desktop only)",
+            value=False,
+        )
+        use_gpt4 = gr.Checkbox(
+            label="🤖 Use GPT-4 (requires OPENAI_API_KEY)",
+            value=False,
+        )
+        tone_selection = gr.Dropdown(
+            ["Formal", "Casual", "Technical"],
+            label="🗣️ Response Tone",
+            value="Formal",
+        )
 
-    submit_button = gr.Button("🎯 Get AI Answer")
-    submit_button.click(process_interview, inputs=[audio_source, screen_capture, tone_selection, use_gpt4], outputs=[question_output, answer_output])
+    question_output = gr.Textbox(label="📝 Parsed Question", lines=6)
+    answer_output = gr.Textbox(label="💡 Suggested Answer", lines=8)
+
+    submit_button = gr.Button("🎯 Generate Answer")
+    submit_button.click(
+        process_interview,
+        inputs=[
+            audio_input,
+            use_live_screen_capture,
+            uploaded_screenshot,
+            tone_selection,
+            use_gpt4,
+        ],
+        outputs=[question_output, answer_output],
+    )
 
 iface.launch()
